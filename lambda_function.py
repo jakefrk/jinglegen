@@ -187,172 +187,79 @@ def generate_ortb_request(raw_audio_analysis_data, transcribed_text=""):
 
 # --- Lambda Handler ---
 def lambda_handler(event, context):
-    print(f"Received event: {json.dumps(event)}")
+    print("--- JINGLEGEN LAMBDA (v3-final) ---")
+    print(f"LAMBDA EVENT: {json.dumps(event)}")
 
     try:
-        # Check if the body is base64 encoded (common for binary data via API Gateway)
-        is_base64_encoded = event.get('isBase64Encoded', False)
-        raw_body = event.get('body', '{}')
+        # The event itself is the JSON payload from the API Gateway.
+        # No need to parse event['body'].
+        data = event
 
-        if is_base64_encoded:
-            # This assumes the entire body is the base64 encoded file data from a direct binary upload
-            # or a specific field if structured differently.
-            # For multipart/form-data, API Gateway needs specific configuration
-            # and parsing logic here would be different.
-            # Assuming the 'body' is the base64 string of the audio file itself
-            # and 'filename' might be passed in headers or as a query parameter.
-            
-            # For simplicity, let's assume a JSON payload with 'audio_data' (base64) and 'filename'
-            # If event['body'] is ALREADY a JSON string:
-            try:
-                payload = json.loads(raw_body)
-            except json.JSONDecodeError:
-                 # If raw_body is not JSON, and isBase64Encoded is true,
-                 # it might be that the body *is* the base64 audio directly.
-                 # This part needs careful testing with how API Gateway sends binary.
-                 # For now, we will assume JSON payload for clarity.
-                if is_base64_encoded and isinstance(raw_body, str): # If body is direct base64
-                     payload = {'audio_data': raw_body, 'filename': event.get('queryStringParameters', {}).get('filename', 'audio.mp3')}
-                else:
-                    print("Error: Body is not valid JSON and not directly decodable as base64 audio.")
-                    return {
-                        'statusCode': 400,
-                        'headers': {'Content-Type': 'application/json'},
-                        'body': json.dumps({'error': 'Invalid request body format. Expected JSON or direct base64.'})
-                    }
+        audio_b64 = data.get('audio_data')
+        filename = data.get('filename', 'default_audio.mp3') # Default filename if not provided
 
+        if not audio_b64:
+            raise ValueError("'audio_data' not found in JSON payload.")
 
-            audio_data_base64 = payload.get('audio_data')
-            # Try to get filename from payload, then query string, then default
-            filename_from_payload = payload.get('filename')
-            filename_from_query = event.get('queryStringParameters', {}).get('filename') if event.get('queryStringParameters') else None
-            
-            filename = filename_from_payload or filename_from_query or f"audio-{uuid.uuid4().hex[:8]}.mp3" # Ensure a default if not provided
-
-            if not audio_data_base64:
-                print("Error: 'audio_data' not found in request payload.")
-                return {
-                    'statusCode': 400,
-                    'headers': {'Content-Type': 'application/json'},
-                    'body': json.dumps({'error': "'audio_data' not found in request payload."})
-                }
-            
-            audio_bytes = base64.b64decode(audio_data_base64)
+        # --- Process the audio file ---
+        print(f"Received file: {filename}. Decoding base64 data.")
+        audio_bytes = base64.b64decode(audio_b64)
         
-        else: # Handling non-base64 encoded body, assuming it's JSON with a key for audio_data
-            print("Warning: Request body is not base64 encoded. Assuming JSON payload with 'audio_data'.")
-            try:
-                payload = json.loads(raw_body)
-                audio_data_base64 = payload.get('audio_data')
-                filename_from_payload = payload.get('filename')
-                filename_from_query = event.get('queryStringParameters', {}).get('filename') if event.get('queryStringParameters') else None
-                filename = filename_from_payload or filename_from_query or f"audio-{uuid.uuid4().hex[:8]}.mp3"
+        # Create a temporary file in the /tmp directory, which is writable in Lambda
+        # The filename extension is important for pydub/ffmpeg to identify the format
+        file_extension = os.path.splitext(filename)[1]
+        temp_file_path = f"/tmp/{uuid.uuid4()}{file_extension}"
 
-
-                if not audio_data_base64:
-                    print("Error: 'audio_data' not found in JSON request payload.")
-                    return {
-                        'statusCode': 400,
-                        'headers': {'Content-Type': 'application/json'},
-                        'body': json.dumps({'error': "'audio_data' not found in JSON request payload (non-base64)."})
-                    }
-                audio_bytes = base64.b64decode(audio_data_base64) # Assuming audio_data is still base64 within the JSON
-
-            except json.JSONDecodeError:
-                print(f"Error: Could not parse non-base64 body as JSON: {raw_body}")
-                return {
-                    'statusCode': 400,
-                    'headers': {'Content-Type': 'application/json'},
-                    'body': json.dumps({'error': 'Invalid JSON in request body when not base64 encoded.'})
-                }
-            except base64.BinasciiError:
-                 print("Error: Could not decode base64 audio_data from JSON payload.")
-                 return {
-                    'statusCode': 400,
-                    'headers': {'Content-Type': 'application/json'},
-                    'body': json.dumps({'error': 'Invalid base64 data in audio_data field.'})
-                 }
-
-
-        # Ensure /tmp directory exists (it always does in Lambda)
-        temp_file_path = os.path.join('/tmp', filename)
-        
-        print(f"Saving decoded audio to: {temp_file_path}")
-        with open(temp_file_path, 'wb') as f:
+        with open(temp_file_path, "wb") as f:
             f.write(audio_bytes)
         
-        # Perform analysis
-        raw_analysis_results = analyze_audio(temp_file_path)
-        if 'error' in raw_analysis_results: # Handle analysis errors
-             print(f"Error during analysis: {raw_analysis_results}")
-             # Ensure the error response from analyze_audio is properly formatted
-             error_detail = raw_analysis_results.get("error", "Unknown analysis error")
-             # trace_detail = raw_analysis_results.get("trace", "") # Can be too verbose for client
-             return {
-                'statusCode': 500,
-                'headers': {'Content-Type': 'application/json'},
-                'body': json.dumps({'error': 'Analysis failed', 'detail': error_detail})
-            }
+        print(f"File saved to temporary path: {temp_file_path}")
 
-        # Generate ORTB request
-        ortb_bid_request = generate_ortb_request(raw_analysis_results)
+        # --- Perform Analysis and Generate ORTB ---
+        raw_analysis = analyze_audio(temp_file_path)
+        if "error" in raw_analysis:
+            # Pass the error through if analysis fails
+            raise Exception(f"Analysis failed: {raw_analysis['error']}")
 
-        combined_results = {
-            "audio_analysis": raw_analysis_results,
-            "ortb_request": ortb_bid_request
+        ortb_request = generate_ortb_request(raw_analysis)
+        
+        # --- Clean up temporary file ---
+        os.remove(temp_file_path)
+        print(f"Temporary file {temp_file_path} removed.")
+
+        # --- Prepare the successful response ---
+        response_body = {
+            "message": "Analysis successful",
+            "audio_analysis": raw_analysis,
+            "ortb_request": ortb_request
         }
 
-        # Clean up the temporary file
-        if os.path.exists(temp_file_path):
-            try:
-                os.remove(temp_file_path)
-                print(f"Successfully removed temporary file: {temp_file_path}")
-            except Exception as e_remove:
-                print(f"Error removing temporary file {temp_file_path}: {e_remove}")
-
-        # Conditionally format the response based on the client
-        headers = event.get('headers', {})
-        # API Gateway headers are case-insensitive and typically lowercased
-        user_agent = headers.get('user-agent', '').lower()
-
-        if 'curl' in user_agent:
-            # For curl users, return only the ORTB bid request
-            response_body = json.dumps(ortb_bid_request, indent=2) # Add indent for readability
-        else:
-            # For other clients (like the web app), return the full analysis
-            response_body = json.dumps(combined_results, indent=2) # Add indent for readability
-
         return {
-            'statusCode': 200,
-            'headers': {
-                'Content-Type': 'application/json',
-                'Access-Control-Allow-Origin': '*' # Add CORS header if needed by API Gateway
+            "statusCode": 200,
+            "headers": {
+                "Content-Type": "application/json",
+                "Access-Control-Allow-Origin": "*", # Allow all origins
+                "Access-Control-Allow-Headers": "Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Amz-Security-Token",
+                "Access-Control-Allow-Methods": "POST,OPTIONS"
             },
-            'body': response_body
+            "body": json.dumps(response_body)
         }
 
-    except base64.BinasciiError as e:
-        print(f"Error decoding base64 audio data: {e}")
-        return {
-            'statusCode': 400,
-            'headers': {'Content-Type': 'application/json'},
-            'body': json.dumps({'error': 'Invalid base64 encoded audio data', 'detail': str(e)})
-        }
-    except json.JSONDecodeError as e:
-        print(f"Error decoding JSON from event body: {e}")
-        return {
-            'statusCode': 400,
-            'headers': {'Content-Type': 'application/json'},
-            'body': json.dumps({'error': 'Invalid JSON in request body', 'detail': str(e)})
-        }
     except Exception as e:
-        print(f"Unhandled error in lambda_handler: {e}")
+        print(f"Error in lambda_handler: {e}")
         import traceback
         traceback.print_exc()
+        
+        # --- Prepare the error response ---
         return {
-            'statusCode': 500,
-            'headers': {'Content-Type': 'application/json'},
-            'body': json.dumps({'error': 'Internal server error', 'detail': str(e)})
+            "statusCode": 400, # Using 400 for client-side/payload errors
+            "headers": {
+                "Content-Type": "application/json",
+                "Access-Control-Allow-Origin": "*",
+                "Access-Control-Allow-Headers": "Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Amz-Security-Token",
+                "Access-Control-Allow-Methods": "POST,OPTIONS"
+            },
+            "body": json.dumps({"error": str(e)})
         }
 
 # To test locally (example structure, won't run MediaConvert/Transcribe)
