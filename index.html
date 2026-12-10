@@ -52,20 +52,14 @@
     .nav-links a:hover { color: var(--ink); }
 
     /* Hero */
-    .hero { padding: 72px 0 48px; }
-    .eyebrow {
-      display: inline-flex; align-items: center; gap: 8px;
-      font-family: var(--mono); font-size: 12px; letter-spacing: .04em; text-transform: uppercase;
-      color: var(--ink-2); margin-bottom: 20px;
-    }
-    .eyebrow::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
-    h1 { font-size: 56px; line-height: 1.05; font-weight: 600; letter-spacing: -0.035em; max-width: 14ch; }
-    .lede { margin-top: 20px; font-size: 18px; color: var(--ink-2); max-width: 56ch; }
+    .hero { padding: 32px 0 8px; }
+    h1 { font-size: 32px; line-height: 1.15; font-weight: 600; letter-spacing: -0.025em; }
+    .lede { margin-top: 12px; font-size: 16px; color: var(--ink-2); max-width: 64ch; }
 
     /* Drop zone */
     .drop {
       position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center;
-      gap: 14px; min-height: 260px; padding: 40px 24px; text-align: center;
+      gap: 10px; min-height: 150px; padding: 24px; text-align: center;
       background: var(--surface); border: 1.5px dashed var(--line); border-radius: var(--radius);
       cursor: pointer; transition: border-color .2s, background .2s, transform .2s;
     }
@@ -78,7 +72,7 @@
     .drop-title u { text-decoration-color: var(--accent); text-underline-offset: 4px; text-decoration-thickness: 1.5px; }
     .drop-hint { font-size: 14px; color: var(--ink-3); }
 
-    .bars { display: flex; align-items: center; gap: 4px; height: 40px; }
+    .bars { display: flex; align-items: center; gap: 4px; height: 40px; transform: scale(.75); }
     .bars span { width: 5px; border-radius: 3px; background: var(--ink); opacity: .85; height: var(--h); transition: height .3s; }
     .bars span:nth-child(1) { --h: 14px; } .bars span:nth-child(2) { --h: 26px; }
     .bars span:nth-child(3) { --h: 38px; } .bars span:nth-child(4) { --h: 22px; }
@@ -95,7 +89,7 @@
     .notice.show { display: block; }
 
     /* Results */
-    section { padding: 40px 0; }
+    section { padding: 24px 0; }
     .section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
     h2 { font-size: 22px; font-weight: 600; letter-spacing: -0.02em; }
     .meta { font-family: var(--mono); font-size: 12px; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -162,14 +156,12 @@
         JingleGen
       </a>
       <div class="nav-links">
-        <a href="#api">API</a>
         <a href="https://pixabay.com/music/" target="_blank" rel="noopener">Sample audio</a>
         <a href="https://github.com/jakefrk/jinglegen" target="_blank" rel="noopener">GitHub</a>
       </div>
     </nav>
 
     <header class="hero">
-      <div class="eyebrow">Audio → OpenRTB</div>
       <h1>Turn any track into ad&#8209;ready context.</h1>
       <p class="lede">
         JingleGen listens to a clip, extracts tempo, energy and texture, and returns them as an OpenRTB
@@ -178,6 +170,23 @@
     </header>
 
     <main>
+      <section id="api">
+        <div class="section-head"><h2>API</h2></div>
+        <p>
+          <code>POST</code> a base64-encoded file as JSON. You get the raw analysis and the bid request back.
+          No key needed. The first call after a quiet spell takes up to ~30 seconds while the function wakes up.
+        </p>
+        <div class="panel">
+          <div class="panel-bar">
+            <span class="panel-label">cURL</span>
+            <button class="copy" data-copy="curl">Copy</button>
+          </div>
+          <pre id="curl"></pre>
+        </div>
+      </section>
+
+      <section id="try">
+      <div class="section-head"><h2>Try it</h2></div>
       <label class="drop" id="drop">
         <input type="file" id="file" accept="audio/*">
         <div class="bars" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span></div>
@@ -185,6 +194,7 @@
         <div class="drop-hint" id="dropHint">MP3, WAV, M4A, OGG · up to 4 MB · first 15 seconds analyzed</div>
       </label>
       <div class="notice" id="notice" role="alert"></div>
+      </section>
 
       <section id="results" aria-live="polite">
         <div class="section-head">
@@ -202,21 +212,6 @@
             <button class="copy" data-copy="output">Copy</button>
           </div>
           <pre id="output"></pre>
-        </div>
-      </section>
-
-      <section id="api">
-        <div class="section-head"><h2>Use the API</h2></div>
-        <p>
-          <code>POST</code> a base64-encoded file as JSON. You get the raw analysis and the bid request back.
-          No key needed. The first call after a quiet spell takes up to ~30 seconds while the function wakes up.
-        </p>
-        <div class="panel">
-          <div class="panel-bar">
-            <span class="panel-label">cURL</span>
-            <button class="copy" data-copy="curl">Copy</button>
-          </div>
-          <pre id="curl"></pre>
         </div>
       </section>
     </main>
