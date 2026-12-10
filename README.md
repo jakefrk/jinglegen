@@ -1,43 +1,35 @@
 # JingleGen
 
-[**JingleGen.com**](https://jinglegen.com) generates ORTB bid request snippet from analyzed audio to simulate a supply-side contextual targeting engine in a programmatic advertising ecosystem. Conceptually, a DSP could receive the returned ORTB data and by using ML/AI, returns an audio creative that appropriately matches the audio content of the viewer/listener. 
+**Live:** https://jakefrk.github.io/jinglegen
 
+JingleGen analyzes an audio clip and returns an OpenRTB bid request snippet carrying its tempo, energy, brightness, texture and rhythm. It simulates a supply-side contextual targeting engine: a DSP could use these signals to pick an audio ad that matches the mood of what's playing.
 
-## Features
+![JingleGen screenshot](screenshot.png)
 
-*   API endpoint for audio analysis.
-*   Audio feature extraction (tempo, energy, mood, instruments) from uploaded audio.
-*   Generation of ORTB bid request snippet. 
+## How it works
 
-## Application Screenshot
+- **Frontend:** a single static `index.html` on GitHub Pages.
+- **Backend:** `lambda_function.py` on AWS Lambda (arm64, container image in ECR), exposed through a public Lambda Function URL.
+- **Analysis:** librosa extracts features from the first 15 seconds; ffmpeg (via pydub) decodes mp3, m4a, ogg and so on.
 
-![JingleGen Application Screenshot](screenshot.png)
+It ships as a container image because librosa's scientific stack (scipy, numba, llvmlite, scikit-learn) is about 350 MB, over Lambda's 250 MB limit for zip deployments.
 
- 
-**Prerequisites:**
-*   Python 3.10.x
-*   Librosa, NumPy, SciPy
-*   AWS Lambda
-*   AWS API Gateway
-*   Amazon ECR (Elastic Container Registry) 
-*   Docker
+## API
 
- 
-**API Request (Example):**
+```bash
+curl -X POST "https://tyg5zab47qjgjm62ibsrkkxhby0ddywb.lambda-url.us-east-2.on.aws/" \
+  -H "Content-Type: application/json" \
+  -d "{\"filename\": \"track.mp3\", \"audio_data\": \"$(base64 < track.mp3 | tr -d '\n')\"}"
+```
 
-*   **Method:** `POST`
-*   **Endpoint:** `/analyze`
-*   **Body (JSON):**
-    ```json
-    {
-        "audio_data": "<base64_encoded_string_of_your_audio_file>",
-        "filename": "myaudio.mp3" 
-    }
-    ```
+The response has `audio_analysis` (raw features) and `ortb_request`. Files can be up to about 4 MB. The first request after a quiet spell takes up to about 30 seconds while the function cold-starts.
 
- 
-## Future Considerations / Next Steps
+## Deploying
 
-*   Implement more error handling, input validation.
-*   Add authentication/authorization to the API Gateway endpoint.
-*   Add AWS Transcribe for transcription of audio lyrics
+```bash
+REPO=554396310029.dkr.ecr.us-east-2.amazonaws.com/jinglegen
+aws ecr get-login-password --region us-east-2 | docker login --username AWS --password-stdin "${REPO%%/*}"
+docker build --platform linux/arm64 --provenance=false -t "${REPO}:latest" .
+docker push "${REPO}:latest"
+aws lambda update-function-code --region us-east-2 --function-name jinglegen --image-uri "${REPO}:latest"
+```
